@@ -1,0 +1,86 @@
+.admin-shell {
+  min-height: 100vh;
+  background: var(--md-sys-color-surface);
+  color: var(--md-sys-color-on-surface);
+  font-family: var(--md-sys-typescale-font-family);
+}
+
+.admin-shell__header {
+  align-items: center;
+  background: var(--md-sys-color-surface-container-high);
+  border-bottom: 1px solid var(--md-sys-color-outline-variant);
+  display: flex;
+  min-height: 64px;
+  padding: 0 var(--md-sys-spacing-6);
+}
+
+.admin-shell__skip-link {
+  background: var(--md-sys-color-primary);
+  color: var(--md-sys-color-on-primary);
+  left: var(--md-sys-spacing-4);
+  padding: var(--md-sys-spacing-2) var(--md-sys-spacing-4);
+  position: absolute;
+  top: -48px;
+}
+
+.admin-shell__skip-link:focus {
+  top: var(--md-sys-spacing-4);
+}
+
+.admin-shell__brand {
+  font-size: 1.375rem;
+  font-weight: 600;
+}
+
+.admin-shell__body {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  min-height: calc(100vh - 65px);
+}
+
+.admin-shell__nav {
+  background: var(--md-sys-color-surface-container);
+  border-right: 1px solid var(--md-sys-color-outline-variant);
+  display: flex;
+  flex-direction: column;
+  gap: var(--md-sys-spacing-1);
+  padding: var(--md-sys-spacing-4);
+}
+
+.admin-shell__nav-link {
+  border-radius: var(--md-sys-shape-corner-small);
+  color: var(--md-sys-color-on-surface);
+  display: block;
+  font-weight: 500;
+  min-height: 48px;
+  padding: var(--md-sys-spacing-3) var(--md-sys-spacing-4);
+  text-decoration: none;
+}
+
+.admin-shell__nav-link:hover,
+.admin-shell__nav-link:focus-visible {
+  background: var(--md-sys-color-surface-container-high);
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: 2px;
+}
+
+.admin-shell__nav-link[aria-current='page'] {
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+}
+
+.admin-shell__main {
+  padding: var(--md-sys-spacing-8);
+}
+
+.admin-shell__main h1 {
+  font-size: 2rem;
+  font-weight: 500;
+  line-height: 2.5rem;
+  margin: 0 0 var(--md-sys-spacing-4);
+}
+
+.admin-shell__placeholder {
+  color: var(--md-sys-color-on-surface-variant);
+  margin: 0;
+}

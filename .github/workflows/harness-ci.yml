@@ -1,0 +1,42 @@
+name: Harness CI
+
+on:
+  pull_request:
+  push:
+    branches: [ main ]
+
+jobs:
+  harness:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Enable corepack
+        run: corepack enable
+
+      - name: Run harness doctor
+        run: python harness/runner.py doctor
+
+      - name: Run harness gates
+        run: python harness/runner.py run all
+
+      - name: Upload harness report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: harness-report
+          path: |
+            harness/reports/latest.md
+            harness/reports/latest.json
+            harness/reports/harness-events.jsonl

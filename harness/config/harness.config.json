@@ -1,0 +1,72 @@
+{
+  "project": "cms-mvp",
+  "repo_layout": {
+    "backend": "cms-api",
+    "frontend": "cms-web",
+    "infra": "cms-infra",
+    "docs": "cms-docs"
+  },
+  "required_docs": [
+    "01-Requirements-Specification.md",
+    "02-Software-Requirements-Specification.md",
+    "03-DESIGN.md",
+    "04-ARCH.md",
+    "05-METRICS.md",
+    "06-TEST-STRATEGY.md",
+    "07-OPS-ARCH.md",
+    "08-GIT-WORKFLOW.md",
+    "09-ONBOARDING.md"
+  ],
+  "blocked_command_patterns": [
+    "rm -rf /",
+    "rm -rf .",
+    "git reset --hard",
+    "git clean -fdx",
+    "docker system prune",
+    "docker volume rm",
+    "docker compose down -v",
+    "DROP DATABASE",
+    "TRUNCATE TABLE",
+    "chmod 777",
+    "curl .*\\|\\s*sh",
+    "wget .*\\|\\s*sh"
+  ],
+  "suites": {
+    "preflight": [
+      {"name": "docs.required", "kind": "builtin", "action": "check_required_docs", "required": true},
+      {"name": "git.status", "kind": "builtin", "action": "git_status", "required": false},
+      {"name": "secrets.scan", "kind": "python", "script": "harness/lib/secret_scan.py", "required": true},
+      {"name": "ci.contract", "kind": "python", "script": "harness/lib/ci_contract.py", "required": true}
+    ],
+    "static": [
+      {"name": "backend.install", "kind": "command", "cwd": "cms-api", "cmd": "pnpm install --frozen-lockfile", "required": false, "when_file": "package.json"},
+      {"name": "backend.lint", "kind": "package_script", "cwd": "cms-api", "script": "lint", "required": false},
+      {"name": "backend.typecheck", "kind": "package_script", "cwd": "cms-api", "script": "typecheck", "required": false},
+      {"name": "frontend.install", "kind": "command", "cwd": "cms-web", "cmd": "pnpm install --frozen-lockfile", "required": false, "when_file": "package.json"},
+      {"name": "frontend.lint", "kind": "package_script", "cwd": "cms-web", "script": "lint", "required": false},
+      {"name": "frontend.typecheck", "kind": "package_script", "cwd": "cms-web", "script": "typecheck", "required": false}
+    ],
+    "test": [
+      {"name": "backend.test", "kind": "package_script", "cwd": "cms-api", "script": "test", "required": false},
+      {"name": "backend.coverage", "kind": "package_script", "cwd": "cms-api", "script": "test:coverage", "required": false},
+      {"name": "backend.mutation", "kind": "package_script", "cwd": "cms-api", "script": "test:mutation", "required": false},
+      {"name": "frontend.test", "kind": "package_script", "cwd": "cms-web", "script": "test", "required": false},
+      {"name": "frontend.coverage", "kind": "package_script", "cwd": "cms-web", "script": "test:coverage", "required": false},
+      {"name": "frontend.e2e", "kind": "package_script", "cwd": "cms-web", "script": "test:e2e", "required": false}
+    ],
+    "architecture": [
+      {"name": "architecture.boundaries", "kind": "python", "script": "harness/lib/arch_guard.py", "required": true}
+    ],
+    "ops": [
+      {"name": "infra.compose.config", "kind": "command", "cwd": "cms-infra", "cmd": "docker compose config", "required": false, "when_file_any": ["docker-compose.yml", "compose.yml"]},
+      {"name": "infra.compose.ps", "kind": "command", "cwd": "cms-infra", "cmd": "docker compose ps", "required": false, "when_file_any": ["docker-compose.yml", "compose.yml"]}
+    ],
+    "all": [
+      {"suite": "preflight"},
+      {"suite": "static"},
+      {"suite": "test"},
+      {"suite": "architecture"},
+      {"suite": "ops"}
+    ]
+  }
+}

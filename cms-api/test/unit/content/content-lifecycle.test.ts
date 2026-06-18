@@ -1,0 +1,167 @@
+import { describe, expect, it } from 'vitest';
+
+import { Content, InvalidContentTransitionError, PublishRequirementsError } from '../../../src/modules/content/domain/content.js';
+import { ContentStatus, ContentType } from '../../../src/modules/content/domain/content-types.js';
+import { InvalidRichTextBodyError, RichTextBody } from '../../../src/modules/content/domain/rich-text-body.js';
+import { InvalidSeoMetadataError, SeoMetadata } from '../../../src/modules/content/domain/seo-metadata.js';
+import { InvalidSlugError, Slug } from '../../../src/modules/content/domain/slug.js';
+
+const publishedAt = new Date('2026-06-17T00:00:00.000Z');
+
+describe('Content lifecycle', () => {
+  it('allows a draft to be saved with only a title', () => {
+    const draft = Content.createDraft({
+      id: 'content-1',
+      type: ContentType.Article,
+      title: 'First Article',
+      authorId: 'author-1'
+    });
+
+    expect(draft.status).toBe(ContentStatus.Draft);
+    expect(draft.title).toBe('First Article');
+    expect(draft.body).toBeNull();
+    expect(draft.seo).toBeNull();
+    expect(draft.slug.value).toBe('first-article');
+  });
+
+  it('requires a non-empty title for new draft content', () => {
+    expect(() =>
+      Content.createDraft({
+        id: 'content-empty-title',
+        type: ContentType.Article,
+        title: '   ',
+        authorId: 'author-1'
+      })
+    ).toThrow('Content title is required');
+  });
+
+  it('rejects invalid slugs and normalizes safe slugs without framework code', () => {
+    expect(Slug.create('  Launch Notes 2026  ').value).toBe('launch-notes-2026');
+    expect(Object.isFrozen(Slug.create('immutable-slug'))).toBe(true);
+    expect(() => Slug.create('bad/slug')).toThrow(InvalidSlugError);
+  });
+
+  it('trims rich text bodies and rejects empty bodies', () => {
+    const body = RichTextBody.create('  <p>Useful body</p>  ');
+
+    expect(body.value).toBe('<p>Useful body</p>');
+    expect(Object.isFrozen(body)).toBe(true);
+    expect(() => RichTextBody.create('   ')).toThrow(InvalidRichTextBodyError);
+  });
+
+  it('rejects SEO descriptions over 160 characters', () => {
+    const seo = SeoMetadata.create({
+      title: ' Search title ',
+      description: ' Search description '
+    });
+
+    expect(seo.title).toBe('Search title');
+    expect(seo.description).toBe('Search description');
+    expect(Object.isFrozen(seo)).toBe(true);
+    expect(() =>
+      SeoMetadata.create({
+        title: 'Search title',
+        description: 'a'.repeat(161)
+      })
+    ).toThrow(InvalidSeoMetadataError);
+    expect(() =>
+      SeoMetadata.create({
+        title: 'a'.repeat(71),
+        description: 'Search description'
+      })
+    ).toThrow('SEO title must be 70 characters or fewer');
+  });
+
+  it('rejects publishing when required fields are missing', () => {
+    const draft = Content.createDraft({
+      id: 'content-2',
+      type: ContentType.Article,
+      title: 'Incomplete Article',
+      authorId: 'author-1'
+    });
+
+    draft.submitForReview();
+
+    expect(() => draft.publish(publishedAt)).toThrow(PublishRequirementsError);
+  });
+
+  it('rejects publishing when SEO description is blank', () => {
+    const content = Content.createDraft({
+      id: 'content-blank-seo',
+      type: ContentType.Article,
+      title: 'Article With Blank SEO',
+      authorId: 'author-1',
+      body: RichTextBody.create('<p>Useful content.</p>'),
+      seo: SeoMetadata.create({
+        title: 'Article With Blank SEO',
+        description: '   '
+      })
+    });
+
+    content.submitForReview();
+
+    expect(() => content.publish(publishedAt)).toThrow('Cannot publish content: missing seo description');
+  });
+
+  it('publishes valid in-review content and raises a domain event', () => {
+    const content = Content.createDraft({
+      id: 'content-3',
+      type: ContentType.Page,
+      title: 'About Us',
+      authorId: 'author-1',
+      body: RichTextBody.create('<p>Useful page content.</p>'),
+      seo: SeoMetadata.create({
+        title: 'About Us',
+        description: 'Learn about the team and our work.'
+      })
+    });
+
+    content.submitForReview();
+    content.publish(publishedAt);
+
+    expect(content.status).toBe(ContentStatus.Published);
+    expect(content.publishedAt).toEqual(publishedAt);
+    expect(content.pullDomainEvents()).toEqual([
+      {
+        type: 'ContentPublished',
+        contentId: 'content-3',
+        occurredAt: publishedAt
+      }
+    ]);
+    expect(content.pullDomainEvents()).toEqual([]);
+  });
+
+  it('rejects invalid transitions deterministically', () => {
+    const draft = Content.createDraft({
+      id: 'content-4',
+      type: ContentType.Article,
+      title: 'Draft Article',
+      authorId: 'author-1'
+    });
+
+    expect(() => draft.archive()).toThrow(InvalidContentTransitionError);
+    expect(() => draft.archive()).toThrow('Cannot transition content from draft to archived');
+    expect(() => draft.publish(publishedAt)).toThrow('Cannot transition content from draft to published');
+  });
+
+  it('allows published content to be unpublished and then archived', () => {
+    const content = Content.createDraft({
+      id: 'content-5',
+      type: ContentType.Article,
+      title: 'Lifecycle Article',
+      authorId: 'author-1',
+      body: RichTextBody.create('<p>Useful article content.</p>'),
+      seo: SeoMetadata.create({
+        title: 'Lifecycle Article',
+        description: 'Useful article summary.'
+      })
+    });
+
+    content.submitForReview();
+    content.publish(publishedAt);
+    content.unpublish();
+    content.archive();
+
+    expect(content.status).toBe(ContentStatus.Archived);
+  });
+});

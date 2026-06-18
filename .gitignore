@@ -1,0 +1,40 @@
+﻿# Dependencies
+node_modules/
+.pnpm-store/
+.pnpm/
+.pnp.*
+
+# Build outputs
+dist/
+build/
+.next/
+out/
+coverage/
+.vite/
+
+# Test outputs
+test-results/
+playwright-report/
+blob-report/
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+
+# Harness runtime reports
+harness/reports/*.json
+harness/reports/*.jsonl
