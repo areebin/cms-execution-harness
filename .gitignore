@@ -8,7 +8,7 @@ node_modules/
 dist/
 build/
 .next/
-out/
+/out/
 coverage/
 .vite/
 
@@ -16,6 +16,8 @@ coverage/
 test-results/
 playwright-report/
 blob-report/
+__pycache__/
+*.py[cod]
 
 # Logs
 *.log

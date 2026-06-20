@@ -5,7 +5,8 @@ import {
   FinalizeMediaUseCase,
   PendingUploadNotFoundError,
   UploadedObjectMismatchError,
-  UploadedObjectNotFoundError
+  UploadedObjectNotFoundError,
+  UploadedObjectSignatureError
 } from '../../../src/modules/media/application/use-cases/finalize-media.use-case.js';
 import {
   MediaFileTooLargeError,
@@ -15,6 +16,7 @@ import {
 } from '../../../src/modules/media/application/use-cases/presign-upload.use-case.js';
 import type {
   Clock,
+  FinalizeMediaPersistenceInput,
   IdGenerator,
   MediaRepository,
   ObjectStorage,
@@ -48,6 +50,7 @@ class SequenceIdGenerator implements IdGenerator {
 class FakeObjectStorage implements ObjectStorage {
   readonly presignRequests: PresignUploadRequest[] = [];
   readonly uploadedObjects = new Map<string, StoredObjectMetadata>();
+  readonly objectPrefixes = new Map<string, Uint8Array>();
 
   createPresignedUpload(request: PresignUploadRequest): Promise<PresignedUpload> {
     this.presignRequests.push(request);
@@ -58,6 +61,10 @@ class FakeObjectStorage implements ObjectStorage {
 
   headObject(storageKey: string): Promise<StoredObjectMetadata | null> {
     return Promise.resolve(this.uploadedObjects.get(storageKey) ?? null);
+  }
+
+  readObjectPrefix(storageKey: string): Promise<Uint8Array | null> {
+    return Promise.resolve(this.objectPrefixes.get(storageKey) ?? null);
   }
 }
 
@@ -74,8 +81,9 @@ class InMemoryMediaRepository implements MediaRepository {
     return Promise.resolve(this.pendingUploads.get(uploadId) ?? null);
   }
 
-  saveMediaItem(media: MediaItem): Promise<void> {
-    this.savedItems.push(media);
+  finalizeMedia(input: FinalizeMediaPersistenceInput): Promise<void> {
+    this.savedItems.push(input.media);
+    this.pendingUploads.delete(input.uploadId);
     return Promise.resolve();
   }
 }
@@ -95,7 +103,9 @@ function makePresignUseCase(options: {
       storage,
       repository,
       ids: options.ids ?? new SequenceIdGenerator(['upload-1']),
-      clock: new FakeClock()
+      clock: new FakeClock(),
+      actors: { findById: () => Promise.resolve({ id: 'editor-1', role: 'editor', status: 'active' }) },
+      authorizer: { canUploadMedia: () => true }
     })
   };
 }
@@ -114,8 +124,10 @@ function makeFinalizeUseCase(options: {
     finalize: new FinalizeMediaUseCase({
       storage,
       repository,
-      ids: options.ids ?? new SequenceIdGenerator(['media-1']),
-      clock: new FakeClock()
+      ids: options.ids ?? new SequenceIdGenerator(['media-1', 'audit-1']),
+      clock: new FakeClock(),
+      actors: { findById: () => Promise.resolve({ id: 'editor-1', role: 'editor', status: 'active' }) },
+      authorizer: { canFinalizeMedia: () => true }
     })
   };
 }
@@ -249,6 +261,34 @@ describe('media upload pipeline', () => {
     expect(repository.pendingUploads.size).toBe(0);
   });
 
+  it('rejects presign for a deactivated or unauthorized actor before storage access', async () => {
+    const storage = new FakeObjectStorage();
+    const repository = new InMemoryMediaRepository();
+    const base = {
+      storage,
+      repository,
+      ids: new SequenceIdGenerator(['upload-1']),
+      clock: new FakeClock()
+    };
+    const command = {
+      filename: 'header.png', mimeType: 'image/png', sizeBytes: 1024, uploadedBy: 'author-1'
+    };
+    const inactive = new PresignUploadUseCase({
+      ...base,
+      actors: { findById: () => Promise.resolve({ id: 'author-1', role: 'author', status: 'deactivated' }) },
+      authorizer: { canUploadMedia: () => true }
+    });
+    const forbidden = new PresignUploadUseCase({
+      ...base,
+      actors: { findById: () => Promise.resolve({ id: 'author-1', role: 'author', status: 'active' }) },
+      authorizer: { canUploadMedia: () => false }
+    });
+
+    await expect(inactive.execute(command)).rejects.toThrow('Media actor is inactive');
+    await expect(forbidden.execute(command)).rejects.toThrow('Actor is not allowed to upload media');
+    expect(storage.presignRequests).toEqual([]);
+  });
+
   it('finalizes an uploaded object into a media item', async () => {
     const repository = new InMemoryMediaRepository();
     const storage = new FakeObjectStorage();
@@ -259,10 +299,15 @@ describe('media upload pipeline', () => {
       mimeType: upload.mimeType,
       sizeBytes: upload.sizeBytes
     });
+    storage.objectPrefixes.set(upload.storageKey, Uint8Array.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a
+    ]));
     const { finalize } = makeFinalizeUseCase({ storage, repository });
 
     const result = await finalize.execute({
       uploadId: upload.uploadId,
+      actorId: 'editor-1',
+      actorIp: '127.0.0.1',
       altText: ' Header image ',
       caption: ' Homepage hero '
     });
@@ -302,9 +347,12 @@ describe('media upload pipeline', () => {
       mimeType: upload.mimeType,
       sizeBytes: upload.sizeBytes
     });
+    storage.objectPrefixes.set(upload.storageKey, new TextEncoder().encode('%PDF-1.7'));
     const { finalize } = makeFinalizeUseCase({ storage, repository });
 
-    await finalize.execute({ uploadId: upload.uploadId });
+    await finalize.execute({
+      uploadId: upload.uploadId, actorId: 'editor-1', actorIp: '127.0.0.1'
+    });
 
     expect(repository.savedItems[0]?.altText).toBe('');
     expect(repository.savedItems[0]?.caption).toBe('');
@@ -313,7 +361,9 @@ describe('media upload pipeline', () => {
   it('rejects finalize when no pending upload exists', async () => {
     const { finalize, repository } = makeFinalizeUseCase();
 
-    await expect(finalize.execute({ uploadId: 'missing-upload' })).rejects.toBeInstanceOf(PendingUploadNotFoundError);
+    await expect(finalize.execute({
+      uploadId: 'missing-upload', actorId: 'editor-1', actorIp: '127.0.0.1'
+    })).rejects.toBeInstanceOf(PendingUploadNotFoundError);
 
     expect(repository.savedItems).toEqual([]);
   });
@@ -323,7 +373,9 @@ describe('media upload pipeline', () => {
     await repository.savePendingUpload(pendingUpload());
     const { finalize } = makeFinalizeUseCase({ repository });
 
-    await expect(finalize.execute({ uploadId: 'upload-1' })).rejects.toBeInstanceOf(UploadedObjectNotFoundError);
+    await expect(finalize.execute({
+      uploadId: 'upload-1', actorId: 'editor-1', actorIp: '127.0.0.1'
+    })).rejects.toBeInstanceOf(UploadedObjectNotFoundError);
 
     expect(repository.savedItems).toEqual([]);
   });
@@ -340,7 +392,9 @@ describe('media upload pipeline', () => {
     });
     const { finalize } = makeFinalizeUseCase({ storage, repository });
 
-    await expect(finalize.execute({ uploadId: upload.uploadId })).rejects.toBeInstanceOf(UploadedObjectMismatchError);
+    await expect(finalize.execute({
+      uploadId: upload.uploadId, actorId: 'editor-1', actorIp: '127.0.0.1'
+    })).rejects.toBeInstanceOf(UploadedObjectMismatchError);
 
     expect(repository.savedItems).toEqual([]);
   });
@@ -365,9 +419,31 @@ describe('media upload pipeline', () => {
       storage.uploadedObjects.set(upload.storageKey, storedObject);
       const { finalize } = makeFinalizeUseCase({ storage, repository });
 
-      await expect(finalize.execute({ uploadId: upload.uploadId })).rejects.toBeInstanceOf(UploadedObjectMismatchError);
+      await expect(finalize.execute({
+        uploadId: upload.uploadId, actorId: 'editor-1', actorIp: '127.0.0.1'
+      })).rejects.toBeInstanceOf(UploadedObjectMismatchError);
 
       expect(repository.savedItems).toEqual([]);
     }
+  });
+
+  it('rejects an uploaded object whose magic bytes do not match its declared media type', async () => {
+    const repository = new InMemoryMediaRepository();
+    const storage = new FakeObjectStorage();
+    const upload = pendingUpload();
+    await repository.savePendingUpload(upload);
+    storage.uploadedObjects.set(upload.storageKey, {
+      storageKey: upload.storageKey,
+      mimeType: upload.mimeType,
+      sizeBytes: upload.sizeBytes
+    });
+    storage.objectPrefixes.set(upload.storageKey, new TextEncoder().encode('%PDF-1.7'));
+    const { finalize } = makeFinalizeUseCase({ storage, repository });
+
+    await expect(finalize.execute({
+      uploadId: upload.uploadId, actorId: 'editor-1', actorIp: '127.0.0.1'
+    }))
+      .rejects.toBeInstanceOf(UploadedObjectSignatureError);
+    expect(repository.savedItems).toEqual([]);
   });
 });

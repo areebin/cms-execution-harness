@@ -3,11 +3,13 @@ import type { ContentStatus } from '../../../domain/content-types.js';
 export type PublishContentCommand = {
   contentId: string;
   actorId: string;
+  actorIp: string;
 };
 
 export type PublishContentResult = {
-  contentId: string;
+  id: string;
   status: ContentStatus;
+  revision: number;
   publishedAt: Date;
 };
 

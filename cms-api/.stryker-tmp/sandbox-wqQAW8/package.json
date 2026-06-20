@@ -1,0 +1,50 @@
+{
+  "name": "cms-api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "bootstrap:admin": "node scripts/bootstrap-admin.mjs",
+    "lint": "eslint .",
+    "start": "node dist/src/main.js",
+    "typecheck": "tsc --noEmit",
+    "openapi:check": "node scripts/validate-openapi.mjs",
+    "prisma:generate": "prisma generate",
+    "prisma:migrate:deploy": "prisma migrate deploy",
+    "release:check": "node scripts/validate-release-evidence.mjs",
+    "test": "vitest run && node scripts/validate-openapi.mjs",
+    "test:coverage": "vitest run --coverage",
+    "test:mutation": "stryker run",
+    "test:e2e": "vitest run test/e2e"
+  },
+  "dependencies": {
+    "@nestjs/common": "^11.0.0",
+    "@nestjs/core": "^11.0.0",
+    "@nestjs/platform-express": "11.0.0",
+    "@prisma/client": "6.0.0",
+    "argon2": "^0.44.0",
+    "jose": "^6.2.3",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.0",
+    "sanitize-html": "^2.17.5",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.0.0",
+    "@stryker-mutator/core": "^9.0.0",
+    "@stryker-mutator/vitest-runner": "^9.0.0",
+    "@types/node": "^24.0.0",
+    "@types/sanitize-html": "^2.16.1",
+    "@vitest/coverage-v8": "^4.0.0",
+    "dependency-cruiser": "^17.0.0",
+    "eslint": "^9.0.0",
+    "prisma": "6.0.0",
+    "typescript": "^5.9.0",
+    "typescript-eslint": "^8.0.0",
+    "vitest": "^4.0.0"
+  }
+}

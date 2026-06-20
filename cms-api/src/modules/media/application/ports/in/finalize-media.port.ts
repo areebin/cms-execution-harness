@@ -1,5 +1,7 @@
 export type FinalizeMediaCommand = {
   uploadId: string;
+  actorId: string;
+  actorIp: string;
   altText?: string;
   caption?: string;
 };

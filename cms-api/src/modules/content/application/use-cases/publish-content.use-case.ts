@@ -9,7 +9,7 @@ import type {
   DomainEventPublisher,
   PublishActorRepository,
   PublishContentAuthorizer,
-  TransactionRunner
+  UniqueIdGenerator
 } from '../ports/out/publish-content-dependencies.port.js';
 
 export class ContentNotFoundError extends Error {
@@ -26,10 +26,24 @@ export class PublishActorNotFoundError extends Error {
   }
 }
 
+export class PublishActorInactiveError extends Error {
+  constructor() {
+    super('Publish actor is inactive');
+    this.name = 'PublishActorInactiveError';
+  }
+}
+
 export class PublishContentForbiddenError extends Error {
   constructor() {
     super('Actor is not allowed to publish content');
     this.name = 'PublishContentForbiddenError';
+  }
+}
+
+export class PublishContentRevisionConflictError extends Error {
+  constructor() {
+    super('Content changed while it was being published');
+    this.name = 'PublishContentRevisionConflictError';
   }
 }
 
@@ -38,42 +52,56 @@ export type PublishContentUseCaseDependencies = {
   actors: PublishActorRepository;
   authorizer: PublishContentAuthorizer;
   clock: Clock;
+  ids: UniqueIdGenerator;
   events: DomainEventPublisher;
-  tx: TransactionRunner;
 };
 
 export class PublishContentUseCase implements PublishContent {
   constructor(private readonly dependencies: PublishContentUseCaseDependencies) {}
 
-  execute(command: PublishContentCommand): Promise<PublishContentResult> {
-    return this.dependencies.tx.run(async () => {
-      const [content, actor] = await Promise.all([
-        this.dependencies.contents.findById(command.contentId),
-        this.dependencies.actors.findById(command.actorId)
-      ]);
+  async execute(command: PublishContentCommand): Promise<PublishContentResult> {
+      const actor = await this.dependencies.actors.findById(command.actorId);
+      if (!actor) throw new PublishActorNotFoundError(command.actorId);
+      if (actor.status !== 'active') throw new PublishActorInactiveError();
 
-      if (!content) {
-        throw new ContentNotFoundError(command.contentId);
-      }
-
-      if (!actor) {
-        throw new PublishActorNotFoundError(command.actorId);
-      }
+      const record = await this.dependencies.contents.findById(command.contentId);
+      if (!record) throw new ContentNotFoundError(command.contentId);
 
       if (!this.dependencies.authorizer.canPublishContent(actor.role)) {
         throw new PublishContentForbiddenError();
       }
 
       const publishedAt = this.dependencies.clock.now();
-      content.publish(publishedAt);
-      await this.dependencies.contents.save(content);
-      await this.dependencies.events.publishAll(content.pullDomainEvents());
+      record.content.publish(publishedAt);
+      const nextRevision = record.revision + 1;
+      await this.dependencies.contents.persistPublication({
+        content: record.content,
+        expectedRevision: record.revision,
+        nextRevision,
+        version: {
+          id: this.dependencies.ids.next(),
+          editorId: actor.id,
+          versionNumber: nextRevision,
+          createdAt: publishedAt
+        },
+        audit: {
+          id: this.dependencies.ids.next(),
+          actorId: actor.id,
+          actorIp: command.actorIp,
+          action: 'content.published',
+          targetType: 'content',
+          targetId: record.content.id,
+          summary: `Published ${record.content.type}: ${record.content.title}`,
+          occurredAt: publishedAt
+        }
+      });
+      await this.dependencies.events.publishAll(record.content.pullDomainEvents());
 
       return {
-        contentId: content.id,
-        status: content.status,
+        id: record.content.id,
+        status: record.content.status,
+        revision: nextRevision,
         publishedAt
       };
-    });
   }
 }

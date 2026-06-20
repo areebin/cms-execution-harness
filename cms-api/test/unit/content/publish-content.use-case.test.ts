@@ -1,47 +1,44 @@
 import { describe, expect, it } from 'vitest';
 
-import { PublishRequirementsError } from '../../../src/modules/content/domain/content.js';
+import { Content, PublishRequirementsError } from '../../../src/modules/content/domain/content.js';
 import { ContentStatus, ContentType } from '../../../src/modules/content/domain/content-types.js';
 import { RichTextBody } from '../../../src/modules/content/domain/rich-text-body.js';
 import { SeoMetadata } from '../../../src/modules/content/domain/seo-metadata.js';
-import { Content } from '../../../src/modules/content/domain/content.js';
 import { UserRole } from '../../../src/modules/users/domain/user-role.js';
 import {
   ContentNotFoundError,
+  PublishActorInactiveError,
   PublishActorNotFoundError,
   PublishContentForbiddenError,
   PublishContentUseCase
 } from '../../../src/modules/content/application/use-cases/publish-content.use-case.js';
 import type {
-  Clock,
   ContentRepository,
   DomainEventPublisher,
+  PersistContentPublicationInput,
   PublishActor,
-  PublishActorRepository,
-  PublishContentAuthorizer,
-  TransactionRunner
+  PublishActorRepository
 } from '../../../src/modules/content/application/ports/out/publish-content-dependencies.port.js';
 
 const now = new Date('2026-06-17T12:00:00.000Z');
 
 class InMemoryContentRepository implements ContentRepository {
-  readonly saved: Content[] = [];
+  readonly persisted: PersistContentPublicationInput[] = [];
 
-  constructor(private readonly contents = new Map<string, Content>()) {}
+  constructor(private readonly records = new Map<string, { content: Content; revision: number }>()) {}
 
-  findById(id: string): Promise<Content | null> {
-    return Promise.resolve(this.contents.get(id) ?? null);
+  findById(id: string): Promise<{ content: Content; revision: number } | null> {
+    return Promise.resolve(this.records.get(id) ?? null);
   }
 
-  save(content: Content): Promise<void> {
-    this.saved.push(content);
-    this.contents.set(content.id, content);
+  persistPublication(input: PersistContentPublicationInput): Promise<void> {
+    this.persisted.push(input);
     return Promise.resolve();
   }
 }
 
 class FailingContentRepository extends InMemoryContentRepository {
-  save(): Promise<void> {
+  persistPublication(): Promise<void> {
     return Promise.reject(new Error('save failed'));
   }
 }
@@ -54,12 +51,6 @@ class InMemoryPublishActorRepository implements PublishActorRepository {
   }
 }
 
-class FakeClock implements Clock {
-  now(): Date {
-    return now;
-  }
-}
-
 class FakeDomainEventPublisher implements DomainEventPublisher {
   readonly batches: unknown[][] = [];
 
@@ -69,183 +60,128 @@ class FakeDomainEventPublisher implements DomainEventPublisher {
   }
 }
 
-class FakeTransactionRunner implements TransactionRunner {
-  runCount = 0;
-
-  async run<T>(work: () => Promise<T>): Promise<T> {
-    this.runCount += 1;
-    return work();
-  }
-}
-
-class RoleBasedPublishAuthorizer implements PublishContentAuthorizer {
-  canPublishContent(role: string): boolean {
-    return role === 'admin' || role === 'editor';
-  }
-}
-
 function publishableContent(id = 'content-1'): Content {
   const content = Content.createDraft({
-    id,
-    type: ContentType.Article,
-    title: 'Publishable Article',
-    authorId: 'author-1',
+    id, type: ContentType.Article, title: 'Publishable Article', authorId: 'author-1',
     body: RichTextBody.create('<p>Ready to publish.</p>'),
-    seo: SeoMetadata.create({
-      title: 'Publishable Article',
-      description: 'A short publishable article summary.'
-    })
+    seo: SeoMetadata.create({ title: 'Publishable Article', description: 'A publishable summary.' })
   });
   content.submitForReview();
   return content;
 }
 
-function incompleteContent(id = 'content-1'): Content {
+function incompleteContent(): Content {
   const content = Content.createDraft({
-    id,
-    type: ContentType.Article,
-    title: 'Incomplete Article',
-    authorId: 'author-1'
+    id: 'content-1', type: ContentType.Article, title: 'Incomplete Article', authorId: 'author-1'
   });
   content.submitForReview();
   return content;
 }
 
 function actor(overrides: Partial<PublishActor> = {}): PublishActor {
-  return {
-    id: 'editor-1',
-    role: UserRole.Editor,
-    ...overrides
-  };
+  return { id: 'editor-1', role: UserRole.Editor, status: 'active', ...overrides };
 }
 
 function makeUseCase(options: {
   contents?: ContentRepository;
   actors?: PublishActorRepository;
   events?: FakeDomainEventPublisher;
-  tx?: FakeTransactionRunner;
 } = {}) {
   const events = options.events ?? new FakeDomainEventPublisher();
-  const tx = options.tx ?? new FakeTransactionRunner();
-
+  const ids = ['version-4', 'audit-4'];
   return {
     events,
-    tx,
     publishContent: new PublishContentUseCase({
       contents: options.contents ?? new InMemoryContentRepository(),
       actors: options.actors ?? new InMemoryPublishActorRepository(),
-      authorizer: new RoleBasedPublishAuthorizer(),
-      clock: new FakeClock(),
-      events,
-      tx
+      authorizer: { canPublishContent: (role) => role === 'admin' || role === 'editor' },
+      clock: { now: () => now },
+      ids: { next: () => ids.shift() ?? 'unexpected-id' },
+      events
     })
   };
 }
 
+const command = { contentId: 'content-1', actorId: 'editor-1', actorIp: '127.0.0.1' };
+
 describe('PublishContentUseCase', () => {
-  it('rejects missing content before saving or publishing events', async () => {
-    const contents = new InMemoryContentRepository();
-    const { publishContent, events } = makeUseCase({
-      contents,
-      actors: new InMemoryPublishActorRepository(new Map([['editor-1', actor()]]))
+  it('rejects missing and inactive actors before loading content', async () => {
+    const { publishContent } = makeUseCase();
+    await expect(publishContent.execute(command)).rejects.toBeInstanceOf(PublishActorNotFoundError);
+
+    const inactive = makeUseCase({
+      actors: new InMemoryPublishActorRepository(new Map([['editor-1', actor({ status: 'deactivated' })]]))
     });
-
-    await expect(
-      publishContent.execute({ contentId: 'missing-content', actorId: 'editor-1' })
-    ).rejects.toBeInstanceOf(ContentNotFoundError);
-
-    expect(contents.saved).toEqual([]);
-    expect(events.batches).toEqual([]);
+    await expect(inactive.publishContent.execute(command)).rejects.toBeInstanceOf(PublishActorInactiveError);
   });
 
-  it('rejects missing actors before mutating content', async () => {
+  it('rejects missing content and unauthorized Authors before mutation', async () => {
+    const editor = new InMemoryPublishActorRepository(new Map([['editor-1', actor()]]));
+    await expect(makeUseCase({ actors: editor }).publishContent.execute(command))
+      .rejects.toBeInstanceOf(ContentNotFoundError);
+
     const content = publishableContent();
-    const contents = new InMemoryContentRepository(new Map([[content.id, content]]));
-    const { publishContent, events } = makeUseCase({ contents });
-
-    await expect(
-      publishContent.execute({ contentId: content.id, actorId: 'missing-user' })
-    ).rejects.toBeInstanceOf(PublishActorNotFoundError);
-
-    expect(content.status).toBe(ContentStatus.InReview);
-    expect(contents.saved).toEqual([]);
-    expect(events.batches).toEqual([]);
-  });
-
-  it('rejects an unauthorized Author before mutating content', async () => {
-    const content = publishableContent();
-    const contents = new InMemoryContentRepository(new Map([[content.id, content]]));
-    const { publishContent, events } = makeUseCase({
+    const contents = new InMemoryContentRepository(new Map([[content.id, { content, revision: 3 }]]));
+    const authorUseCase = makeUseCase({
       contents,
-      actors: new InMemoryPublishActorRepository(new Map([['author-1', actor({ id: 'author-1', role: UserRole.Author })]]))
+      actors: new InMemoryPublishActorRepository(new Map([['editor-1', actor({ role: UserRole.Author })]]))
     });
-
-    await expect(
-      publishContent.execute({ contentId: content.id, actorId: 'author-1' })
-    ).rejects.toBeInstanceOf(PublishContentForbiddenError);
-
+    await expect(authorUseCase.publishContent.execute(command))
+      .rejects.toBeInstanceOf(PublishContentForbiddenError);
     expect(content.status).toBe(ContentStatus.InReview);
-    expect(contents.saved).toEqual([]);
-    expect(events.batches).toEqual([]);
+    expect(contents.persisted).toEqual([]);
   });
 
-  it('passes domain publish requirement violations through without saving', async () => {
+  it('passes domain publish requirement violations through without persistence', async () => {
     const content = incompleteContent();
-    const contents = new InMemoryContentRepository(new Map([[content.id, content]]));
+    const contents = new InMemoryContentRepository(new Map([[content.id, { content, revision: 3 }]]));
     const { publishContent, events } = makeUseCase({
       contents,
       actors: new InMemoryPublishActorRepository(new Map([['editor-1', actor()]]))
     });
 
-    await expect(
-      publishContent.execute({ contentId: content.id, actorId: 'editor-1' })
-    ).rejects.toBeInstanceOf(PublishRequirementsError);
-
-    expect(contents.saved).toEqual([]);
+    await expect(publishContent.execute(command)).rejects.toBeInstanceOf(PublishRequirementsError);
+    expect(contents.persisted).toEqual([]);
     expect(events.batches).toEqual([]);
   });
 
-  it('saves published content and publishes events after a successful save', async () => {
+  it('persists a versioned, audited publication before publishing domain events', async () => {
     const content = publishableContent();
-    const contents = new InMemoryContentRepository(new Map([[content.id, content]]));
-    const { publishContent, events, tx } = makeUseCase({
+    const contents = new InMemoryContentRepository(new Map([[content.id, { content, revision: 3 }]]));
+    const { publishContent, events } = makeUseCase({
       contents,
       actors: new InMemoryPublishActorRepository(new Map([['editor-1', actor()]]))
     });
 
-    const result = await publishContent.execute({ contentId: content.id, actorId: 'editor-1' });
-
-    expect(result).toEqual({
-      contentId: content.id,
-      status: ContentStatus.Published,
-      publishedAt: now
+    await expect(publishContent.execute(command)).resolves.toEqual({
+      id: content.id, status: ContentStatus.Published, revision: 4, publishedAt: now
     });
-    expect(tx.runCount).toBe(1);
-    expect(contents.saved).toEqual([content]);
-    expect(events.batches).toEqual([
-      [
-        {
-          type: 'ContentPublished',
-          contentId: content.id,
-          occurredAt: now
-        }
-      ]
-    ]);
+    expect(contents.persisted).toEqual([expect.objectContaining({
+      content,
+      expectedRevision: 3,
+      nextRevision: 4,
+      version: { id: 'version-4', editorId: 'editor-1', versionNumber: 4, createdAt: now },
+      audit: {
+        id: 'audit-4', actorId: 'editor-1', actorIp: '127.0.0.1',
+        action: 'content.published', targetType: 'content', targetId: content.id,
+        summary: 'Published article: Publishable Article', occurredAt: now
+      }
+    })]);
+    expect(events.batches).toEqual([[
+      { type: 'ContentPublished', contentId: content.id, occurredAt: now }
+    ]]);
   });
 
-  it('does not publish domain events when saving fails', async () => {
+  it('does not publish domain events when atomic persistence fails', async () => {
     const content = publishableContent();
     const events = new FakeDomainEventPublisher();
     const { publishContent } = makeUseCase({
-      contents: new FailingContentRepository(new Map([[content.id, content]])),
+      contents: new FailingContentRepository(new Map([[content.id, { content, revision: 3 }]])),
       actors: new InMemoryPublishActorRepository(new Map([['editor-1', actor()]])),
       events
     });
 
-    await expect(
-      publishContent.execute({ contentId: content.id, actorId: 'editor-1' })
-    ).rejects.toThrow('save failed');
-
+    await expect(publishContent.execute(command)).rejects.toThrow('save failed');
     expect(events.batches).toEqual([]);
   });
 });

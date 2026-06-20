@@ -77,3 +77,15 @@ Use this file to record recurring harness, development, CI, and runtime failures
 - Prevention: Keep E2E-owned runtime processes in test hooks with explicit readiness and cleanup.
 - Runbook: After the E2E command exits, verify no process is listening on the configured `E2E_PORT`.
 - Status: fixed
+
+## Signal H-006 - Windows harness child-output decode failure
+
+- First seen: 2026-06-18
+- Layer: harness | backend
+- Symptom: A full harness run emitted a background `UnicodeDecodeError` while collecting mutation-test output, leaving the step diagnostics empty.
+- Root cause: Python decoded child-process pipes with the Windows CP1252 default even though Node tooling emitted UTF-8/ANSI byte sequences.
+- Detection sensor: `python harness/runner.py run all`
+- Fix: Decode all harness subprocess output explicitly as UTF-8 and replace isolated invalid bytes.
+- Prevention: `harness.tests.test_runner` asserts the subprocess encoding and error policy.
+- Runbook: If a tool emits undecodable output, preserve the command exit code and inspect replacement-marked output in `harness/reports/latest.md`.
+- Status: fixed

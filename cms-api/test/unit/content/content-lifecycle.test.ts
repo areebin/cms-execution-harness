@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { Content, InvalidContentTransitionError, PublishRequirementsError } from '../../../src/modules/content/domain/content.js';
+import {
+  Content,
+  ContentNotEditableError,
+  InvalidContentTransitionError,
+  PublishRequirementsError
+} from '../../../src/modules/content/domain/content.js';
 import { ContentStatus, ContentType } from '../../../src/modules/content/domain/content-types.js';
 import { InvalidRichTextBodyError, RichTextBody } from '../../../src/modules/content/domain/rich-text-body.js';
 import { InvalidSeoMetadataError, SeoMetadata } from '../../../src/modules/content/domain/seo-metadata.js';
@@ -163,5 +168,97 @@ describe('Content lifecycle', () => {
     content.archive();
 
     expect(content.status).toBe(ContentStatus.Archived);
+  });
+
+  it('rehydrates and edits a persisted draft without changing identity or status', () => {
+    const draft = Content.rehydrate({
+      id: 'content-6',
+      type: ContentType.Article,
+      title: 'Original title',
+      authorId: 'author-1',
+      slug: Slug.create('original-title'),
+      body: null,
+      seo: null,
+      status: ContentStatus.Draft,
+      publishedAt: null
+    });
+
+    draft.editDraft({
+      title: ' Revised title ',
+      slug: Slug.create('revised-title'),
+      body: RichTextBody.create('<p>Revised body.</p>'),
+      seo: SeoMetadata.create({ title: 'Revised title', description: 'Revised summary.' })
+    });
+
+    expect(draft).toMatchObject({
+      id: 'content-6',
+      authorId: 'author-1',
+      title: 'Revised title',
+      status: ContentStatus.Draft
+    });
+    expect(draft.slug.value).toBe('revised-title');
+    expect(draft.body?.value).toBe('<p>Revised body.</p>');
+    expect(draft.seo?.description).toBe('Revised summary.');
+  });
+
+  it('rejects edits to content that is no longer a draft', () => {
+    const content = Content.rehydrate({
+      id: 'content-7',
+      type: ContentType.Page,
+      title: 'Published page',
+      authorId: 'author-1',
+      slug: Slug.create('published-page'),
+      body: RichTextBody.create('<p>Published.</p>'),
+      seo: SeoMetadata.create({ title: 'Published page', description: 'Published summary.' }),
+      status: ContentStatus.Published,
+      publishedAt
+    });
+
+    expect(() =>
+      content.editDraft({
+        title: 'Changed',
+        slug: Slug.create('changed'),
+        body: null,
+        seo: null
+      })
+    ).toThrow(ContentNotEditableError);
+  });
+
+  it('rejects an empty title when editing a draft', () => {
+    const draft = Content.rehydrate({
+      id: 'content-8',
+      type: ContentType.Article,
+      title: 'Original',
+      authorId: 'author-1',
+      slug: Slug.create('original'),
+      body: null,
+      seo: null,
+      status: ContentStatus.Draft,
+      publishedAt: null
+    });
+
+    expect(() =>
+      draft.editDraft({ title: '   ', slug: Slug.create('original'), body: null, seo: null })
+    ).toThrow('Content title is required');
+  });
+
+  it('supports review rejection, reopening unpublished content, and valid future scheduling', () => {
+    const content = Content.createDraft({
+      id: 'content-9', type: ContentType.Article, title: 'Scheduled', authorId: 'author-1',
+      body: RichTextBody.create('<p>Ready.</p>'),
+      seo: SeoMetadata.create({ title: 'Scheduled', description: 'Ready to publish.' })
+    });
+    content.submitForReview();
+    expect(() => content.validateSchedule(
+      new Date('2026-06-21T00:00:00.000Z'), new Date('2026-06-20T00:00:00.000Z')
+    )).not.toThrow();
+    content.rejectReview();
+    expect(content.status).toBe(ContentStatus.Draft);
+
+    content.submitForReview();
+    content.publish(publishedAt);
+    content.unpublish();
+    content.reopenDraft();
+    expect(content.status).toBe(ContentStatus.Draft);
   });
 });

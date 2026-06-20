@@ -11,15 +11,21 @@ import type {
 
 class InMemoryUserRepository implements UserRepository {
   private readonly usersByEmail = new Map<string, AuthUser>();
+  private readonly usersById = new Map<string, AuthUser>();
 
   constructor(users: AuthUser[]) {
     for (const user of users) {
       this.usersByEmail.set(user.email, user);
+      this.usersById.set(user.id, user);
     }
   }
 
   findByEmail(email: string): Promise<AuthUser | null> {
     return Promise.resolve(this.usersByEmail.get(email) ?? null);
+  }
+
+  findById(id: string): Promise<AuthUser | null> {
+    return Promise.resolve(this.usersById.get(id) ?? null);
   }
 }
 

@@ -8,8 +8,7 @@ export function toPublicContentDto(record: PublicContentRecord): PublicContentDt
     slug: record.slug,
     title: record.title,
     body: record.body,
-    seoTitle: record.seoTitle,
-    seoDescription: record.seoDescription,
+    seo: { title: record.seoTitle, description: record.seoDescription },
     publishedAt: record.publishedAt
   };
 }

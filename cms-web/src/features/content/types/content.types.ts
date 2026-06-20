@@ -3,6 +3,8 @@ export interface AutosaveFormSnapshot {
   title: string;
   slug: string;
   body: string;
+  seoTitle: string;
+  seoDescription: string;
   isDirty: boolean;
   isValid: boolean;
   revision: number;
@@ -10,6 +12,7 @@ export interface AutosaveFormSnapshot {
 
 export interface AutosaveSaveResult {
   savedAt: Date;
+  revision: number;
 }
 
 export type AutosaveStatus =
@@ -30,3 +33,18 @@ export type AutosaveStatus =
       revision: number;
       error: unknown;
     };
+
+export type ContentType = 'article' | 'page';
+
+export type CreateDraftInput = {
+  type: ContentType;
+  title: string;
+};
+
+export type CreatedDraft = CreateDraftInput & {
+  id: string;
+  slug: string;
+  status: 'draft';
+  authorId: string;
+  revision: number;
+};

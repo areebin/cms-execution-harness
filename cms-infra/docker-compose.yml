@@ -56,6 +56,25 @@ services:
     networks:
       - cms-internal
 
+  minio-init:
+    image: minio/mc:latest
+    container_name: cms-minio-init
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        mc alias set local http://minio:9000 "$${MINIO_ROOT_USER}" "$${MINIO_ROOT_PASSWORD}" &&
+        mc mb --ignore-existing "local/$${OBJECT_STORAGE_BUCKET}"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-cms-local}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-change-me}
+      OBJECT_STORAGE_BUCKET: ${OBJECT_STORAGE_BUCKET:-cms-media}
+    networks:
+      - cms-internal
+
 networks:
   cms-internal:
     driver: bridge

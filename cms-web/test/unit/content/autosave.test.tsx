@@ -21,6 +21,8 @@ function snapshot(overrides: Partial<AutosaveFormSnapshot> = {}): AutosaveFormSn
     title: 'A draft article',
     slug: 'a-draft-article',
     body: '<p>Draft body</p>',
+    seoTitle: 'A draft article',
+    seoDescription: 'A draft article description.',
     isDirty: true,
     isValid: true,
     revision: 1,
@@ -43,7 +45,7 @@ describe('createAutosaveStream', () => {
     runWithScheduler(({ cold, hot, flush }, scheduler) => {
       const latest = snapshot({ revision: 3, title: 'Final title' });
       const updateContent = vi.fn<ContentUpdateGateway['updateContent']>(
-        (): Observable<AutosaveSaveResult> => cold<AutosaveSaveResult>('5ms s|', { s: { savedAt } }),
+        (): Observable<AutosaveSaveResult> => cold<AutosaveSaveResult>('5ms s|', { s: { savedAt, revision: 4 } }),
       );
       const gateway: ContentUpdateGateway = { updateContent };
       const statuses: AutosaveStatus[] = [];
@@ -64,7 +66,7 @@ describe('createAutosaveStream', () => {
       expect(updateContent).toHaveBeenCalledWith(latest);
       expect(statuses).toEqual([
         { kind: 'saving', contentId: 'content-1', revision: 3 },
-        { kind: 'saved', contentId: 'content-1', revision: 3, savedAt }
+        { kind: 'saved', contentId: 'content-1', revision: 4, savedAt }
       ]);
     });
   });
@@ -72,7 +74,7 @@ describe('createAutosaveStream', () => {
   it('skips clean and invalid snapshots', () => {
     runWithScheduler(({ cold, hot, flush }, scheduler) => {
       const updateContent = vi.fn<ContentUpdateGateway['updateContent']>(
-        (): Observable<AutosaveSaveResult> => cold<AutosaveSaveResult>('5ms s|', { s: { savedAt } }),
+        (): Observable<AutosaveSaveResult> => cold<AutosaveSaveResult>('5ms s|', { s: { savedAt, revision: 2 } }),
       );
       const gateway: ContentUpdateGateway = { updateContent };
       const statuses: AutosaveStatus[] = [];
@@ -96,7 +98,7 @@ describe('createAutosaveStream', () => {
   it('emits saving then saved when the gateway succeeds', () => {
     runWithScheduler(({ cold, hot, flush }, scheduler) => {
       const updateContent = vi.fn<ContentUpdateGateway['updateContent']>(
-        (): Observable<AutosaveSaveResult> => cold<AutosaveSaveResult>('10ms s|', { s: { savedAt } }),
+        (): Observable<AutosaveSaveResult> => cold<AutosaveSaveResult>('10ms s|', { s: { savedAt, revision: 2 } }),
       );
       const gateway: ContentUpdateGateway = { updateContent };
       const statuses: AutosaveStatus[] = [];
@@ -109,7 +111,7 @@ describe('createAutosaveStream', () => {
 
       expect(statuses).toEqual([
         { kind: 'saving', contentId: 'content-1', revision: 1 },
-        { kind: 'saved', contentId: 'content-1', revision: 1, savedAt }
+        { kind: 'saved', contentId: 'content-1', revision: 2, savedAt }
       ]);
     });
   });
@@ -136,14 +138,16 @@ describe('createAutosaveStream', () => {
     });
   });
 
-  it('cancels stale in-flight saves when a newer edit is debounced', () => {
+  it('serializes in-flight saves so optimistic revisions advance in order', () => {
     runWithScheduler(({ cold, hot, flush }, scheduler) => {
       const updateContent = vi.fn<ContentUpdateGateway['updateContent']>((form): Observable<AutosaveSaveResult> => {
         if (form.revision === 1) {
-          return cold<AutosaveSaveResult>('50ms s|', { s: { savedAt: new Date('2026-05-11T10:00:01.000Z') } });
+          return cold<AutosaveSaveResult>('50ms s|', {
+            s: { savedAt: new Date('2026-05-11T10:00:01.000Z'), revision: 2 }
+          });
         }
 
-        return cold<AutosaveSaveResult>('5ms s|', { s: { savedAt } });
+        return cold<AutosaveSaveResult>('5ms s|', { s: { savedAt, revision: 3 } });
       });
       const gateway: ContentUpdateGateway = { updateContent };
       const statuses: AutosaveStatus[] = [];
@@ -162,8 +166,9 @@ describe('createAutosaveStream', () => {
       expect(updateContent).toHaveBeenCalledTimes(2);
       expect(statuses).toEqual([
         { kind: 'saving', contentId: 'content-1', revision: 1 },
+        { kind: 'saved', contentId: 'content-1', revision: 2, savedAt: new Date('2026-05-11T10:00:01.000Z') },
         { kind: 'saving', contentId: 'content-1', revision: 2 },
-        { kind: 'saved', contentId: 'content-1', revision: 2, savedAt }
+        { kind: 'saved', contentId: 'content-1', revision: 3, savedAt }
       ]);
     });
   });
@@ -172,7 +177,7 @@ describe('createAutosaveStream', () => {
     runWithScheduler(({ cold, hot, flush }, scheduler) => {
       const duplicate = snapshot({ revision: 4, title: 'Stable title' });
       const updateContent = vi.fn<ContentUpdateGateway['updateContent']>(
-        (): Observable<AutosaveSaveResult> => cold<AutosaveSaveResult>('1ms s|', { s: { savedAt } }),
+        (): Observable<AutosaveSaveResult> => cold<AutosaveSaveResult>('1ms s|', { s: { savedAt, revision: 5 } }),
       );
       const gateway: ContentUpdateGateway = { updateContent };
 
@@ -194,7 +199,7 @@ describe('createAutosaveStream', () => {
   it('saves separate content items when the content id changes', () => {
     runWithScheduler(({ cold, hot, flush }, scheduler) => {
       const updateContent = vi.fn<ContentUpdateGateway['updateContent']>(
-        (): Observable<AutosaveSaveResult> => cold<AutosaveSaveResult>('1ms s|', { s: { savedAt } }),
+        (): Observable<AutosaveSaveResult> => cold<AutosaveSaveResult>('1ms s|', { s: { savedAt, revision: 2 } }),
       );
       const gateway: ContentUpdateGateway = { updateContent };
 

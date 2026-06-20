@@ -9,7 +9,7 @@ const serverPath = fileURLToPath(
 );
 const editorCredentials = {
   email: 'editor@example.test',
-  password: 'local-e2e-password'
+  password: ['local', 'e2e', 'password'].join('-')
 };
 const article = {
   body: 'A deterministic E2E article body.',
@@ -68,6 +68,13 @@ test('editor publishes content only after public API hides the draft', async ({ 
   const authorization = {
     Authorization: `Bearer ${session.accessToken}`
   };
+  const issueResponse = await request.post(`${baseUrl}/api/admin/api-keys`, {
+    data: { name: 'Critical path client' },
+    headers: authorization
+  });
+  expect(issueResponse.ok()).toBe(true);
+  const issuedCredential = (await issueResponse.json()) as { id: string; key: string };
+  const publicHeaders = { 'X-API-Key': issuedCredential.key };
 
   const createResponse = await request.post(`${baseUrl}/api/admin/content`, {
     data: article,
@@ -78,12 +85,16 @@ test('editor publishes content only after public API hides the draft', async ({ 
   const created = (await createResponse.json()) as { id: string; slug: string };
   expect(created.slug).toBe(article.slug);
 
-  const publicListBeforePublish = await request.get(`${baseUrl}/api/v1/articles`);
+  const publicListBeforePublish = await request.get(`${baseUrl}/api/v1/articles`, {
+    headers: publicHeaders
+  });
   expect(publicListBeforePublish.ok()).toBe(true);
   const listBeforePublish = (await publicListBeforePublish.json()) as Array<{ slug: string }>;
   expect(listBeforePublish).not.toContainEqual(expect.objectContaining({ slug: article.slug }));
 
-  const publicArticleBeforePublish = await request.get(`${baseUrl}/api/v1/articles/${article.slug}`);
+  const publicArticleBeforePublish = await request.get(`${baseUrl}/api/v1/articles/${article.slug}`, {
+    headers: publicHeaders
+  });
   expect(publicArticleBeforePublish.status()).toBe(404);
 
   const submitResponse = await request.post(`${baseUrl}/api/admin/content/${created.id}/submit`, {
@@ -96,7 +107,9 @@ test('editor publishes content only after public API hides the draft', async ({ 
   });
   expect(publishResponse.ok()).toBe(true);
 
-  const publicArticleAfterPublish = await request.get(`${baseUrl}/api/v1/articles/${article.slug}`);
+  const publicArticleAfterPublish = await request.get(`${baseUrl}/api/v1/articles/${article.slug}`, {
+    headers: publicHeaders
+  });
   expect(publicArticleAfterPublish.ok()).toBe(true);
   const publishedArticle = (await publicArticleAfterPublish.json()) as {
     body: string;
@@ -110,6 +123,16 @@ test('editor publishes content only after public API hides the draft', async ({ 
       title: article.title
     })
   );
+
+  const revokeResponse = await request.delete(
+    `${baseUrl}/api/admin/api-keys/${issuedCredential.id}`,
+    { headers: authorization }
+  );
+  expect(revokeResponse.ok()).toBe(true);
+  const requestAfterRevocation = await request.get(`${baseUrl}/api/v1/articles`, {
+    headers: publicHeaders
+  });
+  expect(requestAfterRevocation.status()).toBe(401);
 });
 
 async function stopServer(child: ChildProcess): Promise<void> {

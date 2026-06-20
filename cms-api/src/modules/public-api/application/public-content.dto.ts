@@ -6,7 +6,6 @@ export type PublicContentDto = {
   slug: string;
   title: string;
   body: string;
-  seoTitle: string;
-  seoDescription: string;
+  seo: { title: string; description: string };
   publishedAt: Date;
 };

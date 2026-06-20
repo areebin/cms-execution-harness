@@ -1,0 +1,124 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  EDITOR
+  AUTHOR
+}
+
+enum UserStatus {
+  ACTIVE
+  DEACTIVATED
+}
+
+enum ContentType {
+  ARTICLE
+  PAGE
+}
+
+enum ContentStatus {
+  DRAFT
+  IN_REVIEW
+  PUBLISHED
+  UNPUBLISHED
+  ARCHIVED
+}
+
+model User {
+  id                String     @id @default(uuid()) @db.Uuid
+  email             String     @unique @db.VarChar(320)
+  name              String     @db.VarChar(200)
+  passwordHash      String     @map("password_hash")
+  role              UserRole
+  status            UserStatus @default(ACTIVE)
+  failedLoginCount  Int        @default(0) @map("failed_login_count")
+  lastFailedLoginAt DateTime?   @map("last_failed_login_at") @db.Timestamptz(3)
+  lockedUntil       DateTime?   @map("locked_until") @db.Timestamptz(3)
+  lastLoginAt       DateTime?   @map("last_login_at") @db.Timestamptz(3)
+  passwordChangedAt DateTime    @default(now()) @map("password_changed_at") @db.Timestamptz(3)
+  createdAt         DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+  refreshTokens     RefreshToken[]
+  authoredContent   Content[]        @relation("ContentAuthor")
+  editedVersions    ContentVersion[] @relation("VersionEditor")
+  auditEvents       AuditEvent[]     @relation("AuditActor")
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id             String    @id @default(uuid()) @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  tokenHash      String    @unique @map("token_hash") @db.Char(64)
+  expiresAt      DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz(3)
+  replacedByHash String?   @map("replaced_by_hash") @db.Char(64)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model Content {
+  id             String        @id @default(uuid()) @db.Uuid
+  type           ContentType
+  title          String        @db.VarChar(300)
+  slug           String        @db.VarChar(300)
+  body           String?       @db.Text
+  seoTitle       String?       @map("seo_title") @db.VarChar(70)
+  seoDescription String?       @map("seo_description") @db.VarChar(160)
+  authorId       String        @map("author_id") @db.Uuid
+  status         ContentStatus @default(DRAFT)
+  revision       Int           @default(1)
+  scheduledAt    DateTime?     @map("scheduled_at") @db.Timestamptz(3)
+  publishedAt    DateTime?     @map("published_at") @db.Timestamptz(3)
+  deletedAt      DateTime?     @map("deleted_at") @db.Timestamptz(3)
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  author         User          @relation("ContentAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  versions       ContentVersion[]
+
+  @@unique([type, slug])
+  @@index([authorId, status])
+  @@index([status, publishedAt])
+  @@map("content")
+}
+
+model ContentVersion {
+  id            String   @id @default(uuid()) @db.Uuid
+  contentId     String   @map("content_id") @db.Uuid
+  editorId      String   @map("editor_id") @db.Uuid
+  versionNumber Int      @map("version_number")
+  snapshot      Json     @db.JsonB
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  content       Content  @relation(fields: [contentId], references: [id], onDelete: Cascade)
+  editor        User     @relation("VersionEditor", fields: [editorId], references: [id], onDelete: Restrict)
+
+  @@unique([contentId, versionNumber])
+  @@index([editorId])
+  @@map("content_versions")
+}
+
+model AuditEvent {
+  id         String   @id @default(uuid()) @db.Uuid
+  actorId    String   @map("actor_id") @db.Uuid
+  actorIp    String   @map("actor_ip") @db.VarChar(45)
+  action     String   @db.VarChar(100)
+  targetType String   @map("target_type") @db.VarChar(100)
+  targetId   String   @map("target_id") @db.Uuid
+  summary    String   @db.Text
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  actor      User     @relation("AuditActor", fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([actorId, createdAt])
+  @@index([targetType, targetId])
+  @@map("audit_events")
+}

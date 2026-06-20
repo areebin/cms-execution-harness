@@ -45,6 +45,209 @@
         }
       }
     },
+    "/api/admin/media/{id}": {
+      "patch": {
+        "operationId": "updateMedia",
+        "tags": ["Admin Media"],
+        "summary": "Update media alt text and caption.",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          { "in": "path", "name": "id", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UpdateMediaRequest" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated media metadata.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MediaItem" } } }
+          },
+          "400": { "$ref": "#/components/responses/ValidationError" },
+          "401": { "$ref": "#/components/responses/UnauthorizedError" },
+          "403": { "$ref": "#/components/responses/ForbiddenError" },
+          "404": { "$ref": "#/components/responses/NotFoundError" }
+        }
+      },
+      "delete": {
+        "operationId": "deleteMedia",
+        "tags": ["Admin Media"],
+        "summary": "Soft-delete unreferenced media, or force-delete as an Admin.",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          { "in": "path", "name": "id", "required": true, "schema": { "type": "string" } },
+          { "in": "query", "name": "force", "schema": { "type": "boolean", "default": false } }
+        ],
+        "responses": {
+          "204": { "description": "Media deleted." },
+          "400": { "$ref": "#/components/responses/ValidationError" },
+          "401": { "$ref": "#/components/responses/UnauthorizedError" },
+          "403": { "$ref": "#/components/responses/ForbiddenError" },
+          "404": { "$ref": "#/components/responses/NotFoundError" },
+          "409": { "$ref": "#/components/responses/ConflictError" }
+        }
+      }
+    },
+    "/api/admin/api-keys/{id}": {
+      "delete": {
+        "operationId": "revokeAdminApiKey",
+        "tags": ["Admin API Keys"],
+        "summary": "Revoke an active API key.",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/ContentId" }],
+        "responses": {
+          "200": {
+            "description": "API key revoked.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/RevokeApiKeyResponse" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/UnauthorizedError" },
+          "403": { "$ref": "#/components/responses/ForbiddenError" },
+          "404": { "$ref": "#/components/responses/NotFoundError" }
+        }
+      }
+    },
+    "/api/admin/auth/refresh": {
+      "post": {
+        "operationId": "refreshAdminSession",
+        "tags": ["Admin Auth"],
+        "summary": "Rotate a refresh token and issue a new admin session.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/RefreshTokenRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Session rotated.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/LoginResponse" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/UnauthorizedError" }
+        }
+      }
+    },
+    "/api/admin/auth/logout": {
+      "post": {
+        "operationId": "logoutAdminSession",
+        "tags": ["Admin Auth"],
+        "summary": "Revoke the current refresh token.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/RefreshTokenRequest" }
+            }
+          }
+        },
+        "responses": {
+          "204": { "description": "Session revoked." }
+        }
+      }
+    },
+    "/api/admin/content": {
+      "post": {
+        "operationId": "createAdminContent",
+        "tags": ["Admin Content"],
+        "summary": "Create a persisted content draft.",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/CreateDraftRequest" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Draft created with an initial version and audit event.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/CreateDraftResponse" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/ValidationError" },
+          "401": { "$ref": "#/components/responses/UnauthorizedError" },
+          "403": { "$ref": "#/components/responses/ForbiddenError" },
+          "409": { "$ref": "#/components/responses/ConflictError" }
+        }
+      }
+    },
+    "/api/admin/content/{id}": {
+      "patch": {
+        "operationId": "updateAdminContent",
+        "tags": ["Admin Content"],
+        "summary": "Update a draft with optimistic revision control.",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/ContentId" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/UpdateDraftRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Draft saved as a new version with an audit event.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/UpdateDraftResponse" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/ValidationError" },
+          "401": { "$ref": "#/components/responses/UnauthorizedError" },
+          "403": { "$ref": "#/components/responses/ForbiddenError" },
+          "404": { "$ref": "#/components/responses/NotFoundError" },
+          "409": { "$ref": "#/components/responses/ConflictError" }
+        }
+      }
+    },
+    "/api/admin/content/{id}/submit": {
+      "post": {
+        "operationId": "submitAdminContent",
+        "tags": ["Admin Content"],
+        "summary": "Submit a draft for editorial review.",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/ContentId" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/SubmitContentRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Content moved to review with a new version and audit event.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SubmitContentResponse" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/ValidationError" },
+          "401": { "$ref": "#/components/responses/UnauthorizedError" },
+          "403": { "$ref": "#/components/responses/ForbiddenError" },
+          "404": { "$ref": "#/components/responses/NotFoundError" },
+          "409": { "$ref": "#/components/responses/ConflictError" }
+        }
+      }
+    },
     "/api/admin/content/{id}/publish": {
       "post": {
         "operationId": "publishAdminContent",
@@ -57,12 +260,64 @@
             "description": "Content item after publishing.",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/AdminContentResponse" }
+                "schema": { "$ref": "#/components/schemas/PublishContentResponse" }
               }
             }
           },
+          "401": { "$ref": "#/components/responses/UnauthorizedError" },
           "403": { "$ref": "#/components/responses/ForbiddenError" },
+          "404": { "$ref": "#/components/responses/NotFoundError" },
           "409": { "$ref": "#/components/responses/ConflictError" }
+        }
+      }
+    },
+    "/api/admin/api-keys": {
+      "post": {
+        "operationId": "issueAdminApiKey",
+        "tags": ["Admin API Keys"],
+        "summary": "Issue an API key. The raw key is returned only once.",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/IssueApiKeyRequest" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "API key issued.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/IssueApiKeyResponse" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/ValidationError" },
+          "401": { "$ref": "#/components/responses/UnauthorizedError" },
+          "403": { "$ref": "#/components/responses/ForbiddenError" }
+        }
+      },
+      "get": {
+        "operationId": "listAdminApiKeys",
+        "tags": ["Admin API Keys"],
+        "summary": "List API key metadata without key hashes or raw values.",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": {
+            "description": "API key metadata.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": { "$ref": "#/components/schemas/ApiKeySummary" }
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/UnauthorizedError" },
+          "403": { "$ref": "#/components/responses/ForbiddenError" }
         }
       }
     },
@@ -89,7 +344,62 @@
               }
             }
           },
-          "400": { "$ref": "#/components/responses/ValidationError" }
+          "400": { "$ref": "#/components/responses/ValidationError" },
+          "401": { "$ref": "#/components/responses/UnauthorizedError" },
+          "403": { "$ref": "#/components/responses/ForbiddenError" }
+        }
+      }
+    },
+    "/api/admin/media": {
+      "post": {
+        "operationId": "finalizeMediaUpload",
+        "tags": ["Admin Media"],
+        "summary": "Finalize a media upload after object storage validation.",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/FinalizeMediaRequest" }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Finalized media item.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/FinalizeMediaResponse" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/ValidationError" },
+          "401": { "$ref": "#/components/responses/UnauthorizedError" },
+          "403": { "$ref": "#/components/responses/ForbiddenError" },
+          "404": { "$ref": "#/components/responses/NotFoundError" },
+          "409": { "$ref": "#/components/responses/ConflictError" }
+        }
+      },
+      "get": {
+        "operationId": "listMedia",
+        "tags": ["Admin Media"],
+        "summary": "Search and filter the media library.",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [
+          { "in": "query", "name": "search", "schema": { "type": "string" } },
+          { "in": "query", "name": "uploadedBy", "schema": { "type": "string" } },
+          { "in": "query", "name": "uploadedFrom", "schema": { "type": "string", "format": "date" } },
+          { "in": "query", "name": "uploadedTo", "schema": { "type": "string", "format": "date" } },
+          { "$ref": "#/components/parameters/Page" },
+          { "$ref": "#/components/parameters/PageSize" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Filtered media library page.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MediaListResponse" } } }
+          },
+          "400": { "$ref": "#/components/responses/ValidationError" },
+          "401": { "$ref": "#/components/responses/UnauthorizedError" }
         }
       }
     },
@@ -118,6 +428,10 @@
         "tags": ["Public Content"],
         "summary": "List published articles.",
         "security": [{ "publicApiKey": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/Page" },
+          { "$ref": "#/components/parameters/PageSize" }
+        ],
         "responses": {
           "200": {
             "description": "Published article list.",
@@ -126,7 +440,9 @@
                 "schema": { "$ref": "#/components/schemas/PublicContentListResponse" }
               }
             }
-          }
+          },
+          "400": { "$ref": "#/components/responses/ValidationError" },
+          "401": { "$ref": "#/components/responses/UnauthorizedError" }
         }
       }
     },
@@ -146,6 +462,71 @@
               }
             }
           },
+          "401": { "$ref": "#/components/responses/UnauthorizedError" },
+          "404": { "$ref": "#/components/responses/NotFoundError" }
+        }
+      }
+    },
+    "/api/v1/pages": {
+      "get": {
+        "operationId": "listPublishedPages",
+        "tags": ["Public Content"],
+        "summary": "List published pages.",
+        "security": [{ "publicApiKey": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/Page" },
+          { "$ref": "#/components/parameters/PageSize" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Published page list.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PublicContentListResponse" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/ValidationError" },
+          "401": { "$ref": "#/components/responses/UnauthorizedError" }
+        }
+      }
+    },
+    "/api/v1/pages/{slug}": {
+      "get": {
+        "operationId": "getPublishedPageBySlug",
+        "tags": ["Public Content"],
+        "summary": "Get one published page by slug.",
+        "security": [{ "publicApiKey": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/Slug" }],
+        "responses": {
+          "200": {
+            "description": "Published page.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PublicContentResponse" }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/UnauthorizedError" },
+          "404": { "$ref": "#/components/responses/NotFoundError" }
+        }
+      }
+    },
+    "/api/v1/media/{id}": {
+      "get": {
+        "operationId": "getPublicMedia",
+        "tags": ["Public Content"],
+        "summary": "Get media metadata and signed original and variant URLs.",
+        "security": [{ "publicApiKey": [] }],
+        "parameters": [
+          { "in": "path", "name": "id", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Media metadata with short-lived signed URLs.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PublicMedia" } } }
+          },
+          "401": { "$ref": "#/components/responses/UnauthorizedError" },
           "404": { "$ref": "#/components/responses/NotFoundError" }
         }
       }
@@ -176,6 +557,16 @@
         "in": "path",
         "required": true,
         "schema": { "type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" }
+      },
+      "Page": {
+        "name": "page",
+        "in": "query",
+        "schema": { "type": "integer", "minimum": 1, "default": 1 }
+      },
+      "PageSize": {
+        "name": "page_size",
+        "in": "query",
+        "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 25 }
       }
     },
     "responses": {
@@ -233,10 +624,20 @@
       "LoginResponse": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["accessToken", "refreshToken"],
+        "required": ["userId", "role", "accessToken", "refreshToken"],
         "properties": {
+          "userId": { "type": "string", "format": "uuid" },
+          "role": { "type": "string", "enum": ["admin", "editor", "author"] },
           "accessToken": { "type": "string" },
           "refreshToken": { "type": "string" }
+        }
+      },
+      "RefreshTokenRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["refreshToken"],
+        "properties": {
+          "refreshToken": { "type": "string", "minLength": 1 }
         }
       },
       "SeoMetadata": {
@@ -247,6 +648,131 @@
           "title": { "type": "string", "maxLength": 70 },
           "description": { "type": "string", "maxLength": 160 },
           "socialImageMediaId": { "type": ["string", "null"] }
+        }
+      },
+      "CreateDraftRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "title"],
+        "properties": {
+          "type": { "type": "string", "enum": ["article", "page"] },
+          "title": { "type": "string", "minLength": 1, "maxLength": 300 },
+          "slug": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          }
+        }
+      },
+      "CreateDraftResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "type", "title", "slug", "status", "authorId", "revision"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "type": { "type": "string", "enum": ["article", "page"] },
+          "title": { "type": "string" },
+          "slug": { "type": "string" },
+          "status": { "type": "string", "enum": ["draft"] },
+          "authorId": { "type": "string", "format": "uuid" },
+          "revision": { "type": "integer", "const": 1 }
+        }
+      },
+      "UpdateDraftRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["revision", "title", "slug", "body"],
+        "properties": {
+          "revision": { "type": "integer", "minimum": 1 },
+          "title": { "type": "string", "minLength": 1, "maxLength": 300 },
+          "slug": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "body": { "type": "string", "maxLength": 1000000 },
+          "seoTitle": { "type": "string", "maxLength": 70 },
+          "seoDescription": { "type": "string", "maxLength": 160 }
+        }
+      },
+      "UpdateDraftResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "revision", "savedAt"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "revision": { "type": "integer", "minimum": 2 },
+          "savedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "SubmitContentRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["revision"],
+        "properties": {
+          "revision": { "type": "integer", "minimum": 1 }
+        }
+      },
+      "SubmitContentResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "status", "revision", "submittedAt"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "status": { "type": "string", "const": "in_review" },
+          "revision": { "type": "integer", "minimum": 2 },
+          "submittedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "PublishContentResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "status", "revision", "publishedAt"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "status": { "type": "string", "const": "published" },
+          "revision": { "type": "integer", "minimum": 2 },
+          "publishedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "IssueApiKeyRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 100 }
+        }
+      },
+      "IssueApiKeyResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name", "key", "prefix", "createdAt"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "name": { "type": "string" },
+          "key": { "type": "string", "writeOnly": true },
+          "prefix": { "type": "string" },
+          "createdAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "ApiKeySummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name", "prefix", "lastUsedAt", "revokedAt", "createdAt"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "name": { "type": "string" },
+          "prefix": { "type": "string" },
+          "lastUsedAt": { "type": ["string", "null"], "format": "date-time" },
+          "revokedAt": { "type": ["string", "null"], "format": "date-time" },
+          "createdAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "RevokeApiKeyResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "revokedAt"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "revokedAt": { "type": "string", "format": "date-time" }
         }
       },
       "AdminContentResponse": {
@@ -269,8 +795,9 @@
       "PublicContentResponse": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["type", "title", "slug", "body", "seo", "publishedAt"],
+        "required": ["id", "type", "title", "slug", "body", "seo", "publishedAt"],
         "properties": {
+          "id": { "type": "string", "format": "uuid" },
           "type": { "type": "string", "enum": ["article", "page"] },
           "title": { "type": "string" },
           "slug": { "type": "string" },
@@ -305,24 +832,133 @@
       "PresignUploadRequest": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["filename", "contentType", "sizeBytes"],
+        "required": ["filename", "mimeType", "sizeBytes"],
         "properties": {
           "filename": { "type": "string", "minLength": 1 },
-          "contentType": { "type": "string", "minLength": 1 },
+          "mimeType": { "type": "string", "minLength": 1 },
           "sizeBytes": { "type": "integer", "minimum": 1 }
         }
       },
       "PresignUploadResponse": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["mediaId", "uploadUrl", "expiresAt", "headers"],
+        "required": ["uploadId", "storageKey", "uploadUrl", "expiresAt"],
+        "properties": {
+          "uploadId": { "type": "string" },
+          "storageKey": { "type": "string" },
+          "uploadUrl": { "type": "string", "format": "uri" },
+          "expiresAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "FinalizeMediaRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["uploadId"],
+        "properties": {
+          "uploadId": { "type": "string", "minLength": 1 },
+          "altText": { "type": "string", "maxLength": 500 },
+          "caption": { "type": "string", "maxLength": 2000 }
+        }
+      },
+      "FinalizeMediaResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "mediaId",
+          "storageKey",
+          "filename",
+          "mimeType",
+          "sizeBytes",
+          "uploadedBy",
+          "uploadedAt"
+        ],
         "properties": {
           "mediaId": { "type": "string" },
-          "uploadUrl": { "type": "string", "format": "uri" },
-          "expiresAt": { "type": "string", "format": "date-time" },
-          "headers": {
+          "storageKey": { "type": "string" },
+          "filename": { "type": "string" },
+          "mimeType": { "type": "string" },
+          "sizeBytes": { "type": "integer" },
+          "uploadedBy": { "type": "string" },
+          "uploadedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "MediaVariant": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["storageKey", "width", "height"],
+        "properties": {
+          "storageKey": { "type": "string" },
+          "width": { "type": "integer" },
+          "height": { "type": "integer" }
+        }
+      },
+      "MediaItem": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "storageKey", "filename", "mimeType", "sizeBytes", "altText", "caption", "uploadedBy", "uploadedAt", "variants"],
+        "properties": {
+          "id": { "type": "string" },
+          "storageKey": { "type": "string" },
+          "filename": { "type": "string" },
+          "mimeType": { "type": "string" },
+          "sizeBytes": { "type": "integer" },
+          "width": { "type": "integer" },
+          "height": { "type": "integer" },
+          "altText": { "type": "string" },
+          "caption": { "type": "string" },
+          "uploadedBy": { "type": "string" },
+          "uploadedAt": { "type": "string", "format": "date-time" },
+          "variants": {
             "type": "object",
-            "additionalProperties": { "type": "string" }
+            "additionalProperties": { "$ref": "#/components/schemas/MediaVariant" }
+          }
+        }
+      },
+      "MediaListResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items", "total"],
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/MediaItem" } },
+          "total": { "type": "integer", "minimum": 0 }
+        }
+      },
+      "UpdateMediaRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["altText", "caption"],
+        "properties": {
+          "altText": { "type": "string", "maxLength": 500 },
+          "caption": { "type": "string", "maxLength": 2000 }
+        }
+      },
+      "PublicMediaVariant": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["url", "width", "height"],
+        "properties": {
+          "url": { "type": "string", "format": "uri" },
+          "width": { "type": "integer" },
+          "height": { "type": "integer" }
+        }
+      },
+      "PublicMedia": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "filename", "mimeType", "sizeBytes", "altText", "caption", "url", "variants"],
+        "properties": {
+          "id": { "type": "string" },
+          "filename": { "type": "string" },
+          "mimeType": { "type": "string" },
+          "sizeBytes": { "type": "integer" },
+          "width": { "type": "integer" },
+          "height": { "type": "integer" },
+          "altText": { "type": "string" },
+          "caption": { "type": "string" },
+          "url": { "type": "string", "format": "uri" },
+          "variants": {
+            "type": "object",
+            "additionalProperties": { "$ref": "#/components/schemas/PublicMediaVariant" }
           }
         }
       },

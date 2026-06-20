@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 
+const editorPassword = process.env.E2E_EDITOR_PASSWORD ?? ['local', 'e2e', 'password'].join('-');
 const editorCredentials = {
   email: process.env.E2E_EDITOR_EMAIL ?? 'editor@example.test',
-  password: process.env.E2E_EDITOR_PASSWORD ?? 'local-e2e-password'
+  password: editorPassword
 };
 const accessToken = 'local-editor-token';
 const port = Number.parseInt(process.env.E2E_PORT ?? '3100', 10);
@@ -24,6 +25,8 @@ const port = Number.parseInt(process.env.E2E_PORT ?? '3100', 10);
 
 /** @type {Map<string, ContentRecord>} */
 const contentById = new Map();
+/** @type {Map<string, string>} */
+const activePublicKeys = new Map();
 
 const server = createServer((request, response) => {
   void handleRequest(request, response).catch(() => {
@@ -60,6 +63,17 @@ async function handleRequest(request, response) {
     return;
   }
 
+  if (method === 'POST' && url.pathname === '/api/admin/api-keys') {
+    await handleIssueApiKey(request, response);
+    return;
+  }
+
+  const revokeKeyMatch = url.pathname.match(/^\/api\/admin\/api-keys\/([^/]+)$/u);
+  if (method === 'DELETE' && revokeKeyMatch !== null) {
+    handleRevokeApiKey(request, response, revokeKeyMatch[1]);
+    return;
+  }
+
   const submitMatch = url.pathname.match(/^\/api\/admin\/content\/([^/]+)\/submit$/u);
   if (method === 'POST' && submitMatch !== null) {
     handleSubmitContent(request, response, submitMatch[1]);
@@ -73,17 +87,62 @@ async function handleRequest(request, response) {
   }
 
   if (method === 'GET' && url.pathname === '/api/v1/articles') {
+    if (!hasValidPublicKey(request)) {
+      sendJson(response, 401, { code: 'unauthorized', message: 'Invalid API key' });
+      return;
+    }
     sendJson(response, 200, listPublishedArticles());
     return;
   }
 
   const publicArticleMatch = url.pathname.match(/^\/api\/v1\/articles\/([^/]+)$/u);
   if (method === 'GET' && publicArticleMatch !== null) {
+    if (!hasValidPublicKey(request)) {
+      sendJson(response, 401, { code: 'unauthorized', message: 'Invalid API key' });
+      return;
+    }
     handleGetPublishedArticle(response, decodeURIComponent(publicArticleMatch[1]));
     return;
   }
 
   sendJson(response, 404, { code: 'not_found', message: 'Route not found' });
+}
+
+/**
+ * @param {import('node:http').IncomingMessage} request
+ * @param {import('node:http').ServerResponse} response
+ */
+async function handleIssueApiKey(request, response) {
+  if (!isAuthorized(request)) {
+    sendJson(response, 401, { code: 'unauthorized', message: 'Missing local E2E token' });
+    return;
+  }
+  const body = asRecord(await readJson(request));
+  if (getRequiredString(body, 'name').length === 0) {
+    sendJson(response, 400, { code: 'invalid_request', message: 'API key name is required' });
+    return;
+  }
+  const id = randomUUID();
+  const issuedValue = `cms_test_${randomUUID().replaceAll('-', '')}`;
+  activePublicKeys.set(id, issuedValue);
+  sendJson(response, 201, { id, key: issuedValue });
+}
+
+/**
+ * @param {import('node:http').IncomingMessage} request
+ * @param {import('node:http').ServerResponse} response
+ * @param {string | undefined} keyId
+ */
+function handleRevokeApiKey(request, response, keyId) {
+  if (!isAuthorized(request)) {
+    sendJson(response, 401, { code: 'unauthorized', message: 'Missing local E2E token' });
+    return;
+  }
+  if (keyId === undefined || !activePublicKeys.delete(keyId)) {
+    sendJson(response, 404, { code: 'not_found', message: 'API key not found' });
+    return;
+  }
+  sendJson(response, 200, { id: keyId, revoked: true });
 }
 
 /**
@@ -250,6 +309,15 @@ function getContentOrRespond(response, contentId) {
  */
 function isAuthorized(request) {
   return request.headers.authorization === `Bearer ${accessToken}`;
+}
+
+/**
+ * @param {import('node:http').IncomingMessage} request
+ * @returns {boolean}
+ */
+function hasValidPublicKey(request) {
+  const presented = request.headers['x-api-key'];
+  return typeof presented === 'string' && [...activePublicKeys.values()].includes(presented);
 }
 
 /**

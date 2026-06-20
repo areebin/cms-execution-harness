@@ -26,6 +26,15 @@ export class PublishRequirementsError extends Error {
   }
 }
 
+export class ContentNotEditableError extends Error {
+  constructor(status: ContentStatus) {
+    super(`Content cannot be edited while ${status}`);
+    this.name = 'ContentNotEditableError';
+  }
+}
+
+export class InvalidScheduleError extends Error {}
+
 type CreateDraftInput = {
   id: string;
   type: ContentType;
@@ -36,17 +45,32 @@ type CreateDraftInput = {
   seo?: SeoMetadata;
 };
 
+type RehydrateContentInput = Omit<CreateDraftInput, 'slug' | 'body' | 'seo'> & {
+  slug: Slug;
+  body: RichTextBody | null;
+  seo: SeoMetadata | null;
+  status: ContentStatus;
+  publishedAt: Date | null;
+};
+
+type EditDraftInput = {
+  title: string;
+  slug: Slug;
+  body: RichTextBody | null;
+  seo: SeoMetadata | null;
+};
+
 export class Content {
   private readonly events: ContentDomainEvent[] = [];
 
   private constructor(
     public readonly id: string,
     public readonly type: ContentType,
-    public readonly title: string,
     public readonly authorId: string,
-    public readonly slug: Slug,
-    public readonly body: RichTextBody | null,
-    public readonly seo: SeoMetadata | null,
+    private currentTitle: string,
+    private currentSlug: Slug,
+    private currentBody: RichTextBody | null,
+    private currentSeo: SeoMetadata | null,
     private currentStatus: ContentStatus,
     private currentPublishedAt: Date | null
   ) {}
@@ -61,14 +85,44 @@ export class Content {
     return new Content(
       input.id,
       input.type,
-      title,
       input.authorId,
+      title,
       input.slug ?? Slug.create(title),
       input.body ?? null,
       input.seo ?? null,
       ContentStatus.Draft,
       null
     );
+  }
+
+  static rehydrate(input: RehydrateContentInput): Content {
+    return new Content(
+      input.id,
+      input.type,
+      input.authorId,
+      input.title,
+      input.slug,
+      input.body,
+      input.seo,
+      input.status,
+      input.publishedAt
+    );
+  }
+
+  get title(): string {
+    return this.currentTitle;
+  }
+
+  get slug(): Slug {
+    return this.currentSlug;
+  }
+
+  get body(): RichTextBody | null {
+    return this.currentBody;
+  }
+
+  get seo(): SeoMetadata | null {
+    return this.currentSeo;
   }
 
   get status(): ContentStatus {
@@ -79,8 +133,26 @@ export class Content {
     return this.currentPublishedAt;
   }
 
+  editDraft(input: EditDraftInput): void {
+    if (this.currentStatus !== ContentStatus.Draft) {
+      throw new ContentNotEditableError(this.currentStatus);
+    }
+    const title = input.title.trim();
+    if (title.length === 0) {
+      throw new Error('Content title is required');
+    }
+    this.currentTitle = title;
+    this.currentSlug = input.slug;
+    this.currentBody = input.body;
+    this.currentSeo = input.seo;
+  }
+
   submitForReview(): void {
     this.transitionTo(ContentStatus.InReview);
+  }
+
+  rejectReview(): void {
+    this.transitionTo(ContentStatus.Draft);
   }
 
   publish(occurredAt: Date): void {
@@ -102,6 +174,18 @@ export class Content {
 
   archive(): void {
     this.transitionTo(ContentStatus.Archived);
+  }
+
+  reopenDraft(): void {
+    this.transitionTo(ContentStatus.Draft);
+  }
+
+  validateSchedule(scheduledAt: Date, now: Date): void {
+    if (this.currentStatus !== ContentStatus.InReview) {
+      throw new InvalidContentTransitionError(this.currentStatus, ContentStatus.Published);
+    }
+    if (scheduledAt.getTime() <= now.getTime()) throw new InvalidScheduleError('Schedule must be in the future');
+    this.assertPublishRequirementsMet();
   }
 
   pullDomainEvents(): ContentDomainEvent[] {

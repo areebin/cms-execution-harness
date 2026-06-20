@@ -1,6 +1,6 @@
 import { asyncScheduler, of } from 'rxjs';
 import type { Observable, SchedulerLike } from 'rxjs';
-import { catchError, debounceTime, distinctUntilChanged, filter, map, startWith, switchMap } from 'rxjs/operators';
+import { catchError, concatMap, debounceTime, distinctUntilChanged, filter, map, startWith } from 'rxjs/operators';
 
 import type { ContentUpdateGateway } from '../api/content.api.js';
 import type { AutosaveFormSnapshot, AutosaveSaveResult, AutosaveStatus } from '../types/content.types.js';
@@ -24,13 +24,13 @@ export function createAutosaveStream(
     filter((snapshot) => snapshot.isDirty && snapshot.isValid),
     debounceTime(debounceMs, scheduler),
     distinctUntilChanged(hasSameAutosavePayload),
-    switchMap((snapshot) =>
+    concatMap((snapshot) =>
       gateway.updateContent(snapshot).pipe(
         map(
           (result): AutosaveStatus => ({
             kind: 'saved',
             contentId: snapshot.contentId,
-            revision: snapshot.revision,
+            revision: result.revision,
             savedAt: result.savedAt
           }),
         ),
@@ -58,6 +58,8 @@ function hasSameAutosavePayload(left: AutosaveFormSnapshot, right: AutosaveFormS
     left.title === right.title &&
     left.slug === right.slug &&
     left.body === right.body &&
+    left.seoTitle === right.seoTitle &&
+    left.seoDescription === right.seoDescription &&
     left.revision === right.revision
   );
 }

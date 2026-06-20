@@ -22,13 +22,22 @@ class FakeClock implements Clock {
 
 class InMemoryPublicContentRepository implements PublicContentRepository {
   readonly listCriteria: PublicContentVisibilityCriteria[] = [];
+  readonly pagination: Array<{ offset: number; limit: number }> = [];
   readonly slugCriteria: PublicContentVisibilityCriteria[] = [];
 
   constructor(private readonly records: PublicContentRecord[]) {}
 
-  list(criteria: PublicContentVisibilityCriteria): Promise<PublicContentRecord[]> {
+  list(
+    criteria: PublicContentVisibilityCriteria,
+    pagination: { offset: number; limit: number }
+  ): Promise<{ records: PublicContentRecord[]; total: number }> {
     this.listCriteria.push(criteria);
-    return Promise.resolve(this.records.filter((record) => matchesVisibility(record, criteria)));
+    this.pagination.push(pagination);
+    const visible = this.records.filter((record) => matchesVisibility(record, criteria));
+    return Promise.resolve({
+      records: visible.slice(pagination.offset, pagination.offset + pagination.limit),
+      total: visible.length
+    });
   }
 
   findBySlug(criteria: PublicContentVisibilityCriteria & { type: 'article' | 'page'; slug: string }): Promise<PublicContentRecord | null> {
@@ -91,20 +100,20 @@ describe('public published content use cases', () => {
       futurePublished
     ]);
 
-    const result = await list.execute({ type: 'article' });
+    const result = await list.execute({ type: 'article', page: 1, pageSize: 25 });
 
-    expect(result).toEqual([
-      {
+    expect(result).toEqual({
+      data: [{
         id: 'content-1',
         type: 'article',
         slug: 'published-article',
         title: 'Published Article',
         body: '<p>Public body.</p>',
-        seoTitle: 'Published Article',
-        seoDescription: 'Public article summary.',
+        seo: { title: 'Published Article', description: 'Public article summary.' },
         publishedAt: new Date('2026-06-17T12:00:00.000Z')
-      }
-    ]);
+      }],
+      pagination: { page: 1, pageSize: 25, total: 1, totalPages: 1 }
+    });
     expect(repository.listCriteria).toEqual([
       {
         type: 'article',
@@ -112,6 +121,7 @@ describe('public published content use cases', () => {
         publishedAtLte: now
       }
     ]);
+    expect(repository.pagination).toEqual([{ offset: 0, limit: 25 }]);
   });
 
   it('returns not found for draft and future scheduled slug lookups', async () => {
@@ -135,8 +145,7 @@ describe('public published content use cases', () => {
       slug: 'published-article',
       title: 'Published Article',
       body: '<p>Public body.</p>',
-      seoTitle: 'Published Article',
-      seoDescription: 'Public article summary.',
+      seo: { title: 'Published Article', description: 'Public article summary.' },
       publishedAt: new Date('2026-06-17T12:00:00.000Z')
     });
     expect(result).not.toHaveProperty('status');

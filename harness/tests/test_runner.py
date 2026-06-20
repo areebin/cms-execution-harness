@@ -7,6 +7,15 @@ from harness import runner
 
 
 class RunnerCommandTests(unittest.TestCase):
+    def test_subprocess_output_uses_utf8_with_replacement_for_windows_tooling(self):
+        completed = runner.subprocess.CompletedProcess([], 0, "ok", "")
+
+        with patch.object(runner.subprocess, "run", return_value=completed) as subprocess_run:
+            runner.run_subprocess(["tool", "check"], Path.cwd())
+
+        self.assertEqual(subprocess_run.call_args.kwargs["encoding"], "utf-8")
+        self.assertEqual(subprocess_run.call_args.kwargs["errors"], "replace")
+
     def test_python_step_uses_argument_list_instead_of_shell_quoted_string(self):
         root = Path.cwd()
         step = {

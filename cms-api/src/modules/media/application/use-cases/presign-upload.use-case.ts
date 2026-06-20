@@ -1,5 +1,33 @@
 import type { PresignUpload, PresignUploadCommand, PresignUploadResult } from '../ports/in/presign-upload.port.js';
-import type { Clock, IdGenerator, MediaRepository, ObjectStorage } from '../ports/out/media-upload-dependencies.port.js';
+import type {
+  Clock,
+  IdGenerator,
+  MediaActorRepository,
+  MediaRepository,
+  MediaUploadAuthorizer,
+  ObjectStorage
+} from '../ports/out/media-upload-dependencies.port.js';
+
+export class PresignMediaActorNotFoundError extends Error {
+  constructor() {
+    super('Media actor not found');
+    this.name = 'PresignMediaActorNotFoundError';
+  }
+}
+
+export class PresignMediaActorInactiveError extends Error {
+  constructor() {
+    super('Media actor is inactive');
+    this.name = 'PresignMediaActorInactiveError';
+  }
+}
+
+export class PresignMediaForbiddenError extends Error {
+  constructor() {
+    super('Actor is not allowed to upload media');
+    this.name = 'PresignMediaForbiddenError';
+  }
+}
 
 const maxUploadSizeBytes = 20 * 1024 * 1024;
 const presignTtlMs = 15 * 60 * 1000;
@@ -39,12 +67,21 @@ type PresignUploadDependencies = {
   repository: MediaRepository;
   ids: IdGenerator;
   clock: Clock;
+  actors: MediaActorRepository;
+  authorizer: MediaUploadAuthorizer;
 };
 
 export class PresignUploadUseCase implements PresignUpload {
   constructor(private readonly dependencies: PresignUploadDependencies) {}
 
   async execute(command: PresignUploadCommand): Promise<PresignUploadResult> {
+    const actor = await this.dependencies.actors.findById(command.uploadedBy);
+    if (actor === null) throw new PresignMediaActorNotFoundError();
+    if (actor.status !== 'active') throw new PresignMediaActorInactiveError();
+    if (!this.dependencies.authorizer.canUploadMedia(actor.role)) {
+      throw new PresignMediaForbiddenError();
+    }
+
     const filename = normalizeFilename(command.filename);
     const expectedExtension = allowedExtensionsByMimeType[command.mimeType as keyof typeof allowedExtensionsByMimeType];
 

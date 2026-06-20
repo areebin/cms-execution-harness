@@ -30,4 +30,15 @@ describe('AdminShell', () => {
     expect(screen.getByRole('main')).toHaveTextContent('Dashboard');
     expect(screen.getByRole('link', { current: 'page' })).toHaveTextContent('Dashboard');
   });
+
+  it('renders the active feature workspace inside the shell', () => {
+    render(
+      <AdminShell routes={adminRoutes} activePath="/content">
+        <section aria-label="Content workspace">Draft form</section>
+      </AdminShell>
+    );
+
+    expect(screen.getByRole('region', { name: 'Content workspace' })).toHaveTextContent('Draft form');
+    expect(screen.queryByText('Workspace foundation ready.')).not.toBeInTheDocument();
+  });
 });
